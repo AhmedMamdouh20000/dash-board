@@ -1,19 +1,23 @@
 /* ══════════════════════════════════════════════
-   مشاريعي: داشبورد دوحا
-   منطق الصفحة: القفل، العرض، والتنقل
+   مشاريعي: داشبورد المشاريع
+   بياناتك على جهازك، مش على السيرفر
    ══════════════════════════════════════════════ */
 
 (function () {
   'use strict';
 
-  var PIN_KEY = 'doha.pin.v1';
-  var THEME_KEY = 'doha.theme';
+  var PIN_KEY = 'mashari3i.pin.v1';
+  var THEME_KEY = 'mashari3i.theme';
+  var DATA_KEY = 'mashari3i.data.v1';
   var LOCK_AFTER_MS = 2 * 60 * 1000;
   var ITER = 120000;
+  var MAX_IMPORT = 4 * 1024 * 1024;
+  var WA_NUMBER = '16508702892';
 
   var DATA = null;
+  var IS_DEMO = true;
   var pinBuf = '';
-  var pinMode = 'unlock';      // unlock | create | confirm
+  var pinMode = 'unlock';
   var firstPin = '';
   var hiddenAt = 0;
 
@@ -25,6 +29,16 @@
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  // رابط شات واتساب مع رسالة جاهزة باسم المشروع
+  function chatHref(name) {
+    var text = 'بخصوص مشروع «' + String(name || '').trim() + '»: عايز نكمل فيه.';
+    return 'https://wa.me/' + WA_NUMBER + '?text=' + encodeURIComponent(text);
+  }
+
+  function safeUrl(u) {
+    var s = String(u || '').trim();
+    return /^https?:\/\//i.test(s) ? s : '';
   }
   function b64(buf) {
     return btoa(String.fromCharCode.apply(null, new Uint8Array(buf)));
@@ -45,7 +59,7 @@
     el.textContent = msg;
     el.classList.add('on');
     clearTimeout(el._t);
-    el._t = setTimeout(function () { el.classList.remove('on'); }, 2600);
+    el._t = setTimeout(function () { el.classList.remove('on'); }, 3200);
   }
 
   /* ───────── القفل ───────── */
@@ -111,7 +125,6 @@
       return;
     }
 
-    // unlock
     var rec;
     try { rec = JSON.parse(localStorage.getItem(PIN_KEY)); } catch (e) { rec = null; }
     if (!rec || !rec.s || !rec.h) { lockUi('create'); return; }
@@ -158,53 +171,98 @@
   }
 
   /* ───────── البيانات ───────── */
-  async function loadData() {
+  function readLocal() {
     try {
-      var res = await fetch('data.json?t=' + Date.now(), { cache: 'no-store' });
+      var raw = localStorage.getItem(DATA_KEY);
+      if (!raw) return null;
+      var obj = JSON.parse(raw);
+      return valid(obj) ? obj : null;
+    } catch (e) { return null; }
+  }
+
+  function valid(obj) {
+    return !!obj && Array.isArray(obj.projects) && Array.isArray(obj.timeline);
+  }
+
+  async function loadData() {
+    var local = readLocal();
+    if (local) {
+      DATA = local;
+      IS_DEMO = false;
+      renderAll();
+      return;
+    }
+    try {
+      var res = await fetch('sample.json?t=' + Date.now(), { cache: 'no-store' });
       if (!res.ok) throw new Error(res.status);
       DATA = await res.json();
+      IS_DEMO = true;
     } catch (e) {
-      $('#stats').innerHTML = '<p class="empty">مش قادر أقرا data.json. اتأكد إن الملف مرفوع جنب index.html.</p>';
-      return;
+      DATA = { meta: {}, projects: [], timeline: [] };
+      IS_DEMO = true;
     }
     renderAll();
   }
 
+  /* استيراد / تصدير / مسح */
+  function pickFile() { $('#fileInput').value = ''; $('#fileInput').click(); }
+
+  function importFile(file) {
+    if (!file) return;
+    if (file.size > MAX_IMPORT) { toast('الملف كبير أوي'); return; }
+    var reader = new FileReader();
+    reader.onload = function () {
+      var obj;
+      try { obj = JSON.parse(String(reader.result)); } catch (e) { toast('الملف مش JSON سليم'); return; }
+      if (!valid(obj)) { toast('الملف شكله مش ملف بيانات الداشبورد'); return; }
+      try {
+        localStorage.setItem(DATA_KEY, JSON.stringify(obj));
+      } catch (e) {
+        toast('مساحة المتصفح مش كفاية، امسح بيانات قديمة الأول');
+        return;
+      }
+      DATA = obj;
+      IS_DEMO = false;
+      filter = 'all';
+      renderAll();
+      go('overview');
+      toast('بياناتك اتحملت على جهازك');
+    };
+    reader.onerror = function () { toast('مش قادر أقرا الملف'); };
+    reader.readAsText(file);
+  }
+
+  function exportData() {
+    if (IS_DEMO) { toast('مفيش بيانات مستوردة تتصدّر'); return; }
+    var d = new Date();
+    var stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    var blob = new Blob([JSON.stringify(DATA, null, 2)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'mashari3i-backup-' + stamp + '.json';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+    toast('النسخة الاحتياطية اتنزلت');
+  }
+
+  function clearData() {
+    if (IS_DEMO) { toast('مفيش بيانات مستوردة تمسحها'); return; }
+    if (!window.confirm('هتمسح بياناتك من الجهاز وترجع للبيانات التجريبية. خد نسخة احتياطية الأول لو محتاجها. تمام؟')) return;
+    try { localStorage.removeItem(DATA_KEY); } catch (e) {}
+    DATA = null;
+    loadData();
+    toast('اتمسحت، رجعنا للبيانات التجريبية');
+  }
+
+  /* ───────── الحالة ───────── */
   var STATUS = {
     active: { label: 'شغال', cls: 'active', order: 1 },
     waiting: { label: 'مستني منك', cls: 'waiting', order: 0 },
     done: { label: 'خلص', cls: 'done', order: 2 },
     paused: { label: 'متوقف', cls: 'paused', order: 3 }
   };
-
   function statusOf(p) { return STATUS[p.status] || STATUS.active; }
-
-  function renderAll() {
-    renderHeader();
-    renderStats();
-    renderNeed();
-    renderFeed();
-    renderMini();
-    renderFilters();
-    renderCards();
-    renderChat();
-    renderMeta();
-    document.title = 'مشاريعي | دوحا';
-  }
-
-  function renderHeader() {
-    var h = new Date().getHours();
-    var g = h < 12 ? 'صباح الخير' : h < 17 ? 'نهارك سعيد' : 'مساء الخير';
-    $('#greet').textContent = g + ' يا دوحا';
-    var now = new Date();
-    var days = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-    var months = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-    $('#todayLine').textContent = days[now.getDay()] + '، ' + now.getDate() + ' ' + months[now.getMonth()] + ' ' + now.getFullYear();
-    if (DATA && DATA.meta) {
-      $('#sidebarFoot').innerHTML = 'آخر تحديث: ' + esc(DATA.meta.generated_label || '') + '<br>المصدر: ' + esc(DATA.meta.source || '');
-    }
-  }
-
   function allProjects() { return (DATA && DATA.projects) || []; }
 
   function waitingItems() {
@@ -214,23 +272,54 @@
     });
     return out;
   }
-
   function doneCount() {
     var n = 0;
     allProjects().forEach(function (p) { n += (p.done || []).length; });
     return n;
   }
 
+  /* ───────── العرض ───────── */
+  function renderAll() {
+    renderChrome();
+    renderStats();
+    renderNeed();
+    renderFeed();
+    renderMini();
+    renderFilters();
+    renderCards();
+    renderChat();
+    renderMeta();
+    renderDataPanel();
+  }
+
+  function renderChrome() {
+    var h = new Date().getHours();
+    var g = h < 12 ? 'صباح الخير' : h < 17 ? 'نهارك سعيد' : 'مساء الخير';
+    var who = (DATA.meta && DATA.meta.owner_short) || '';
+    $('#greet').textContent = who ? g + '، ' + who : g;
+    $('#brandOwner').textContent = who || 'داشبورد';
+
+    var now = new Date();
+    var days = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+    var months = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+    $('#todayLine').textContent = days[now.getDay()] + '، ' + now.getDate() + ' ' + months[now.getMonth()] + ' ' + now.getFullYear();
+
+    var m = DATA.meta || {};
+    $('#sidebarFoot').innerHTML = IS_DEMO
+      ? 'بيانات تجريبية<br>مفيش بيانات شخصية على السيرفر'
+      : 'بياناتك: ' + esc(m.generated_label || 'على الجهاز') + '<br>المصدر: ' + esc(m.source || 'ملف استوردته');
+    $('#demoBanner').hidden = !IS_DEMO;
+  }
+
   function renderStats() {
     var ps = allProjects();
     var live = ps.filter(function (p) { return p.status === 'active'; }).length;
-    var wait = waitingItems().length;
     var meta = DATA.meta || {};
     var cards = [
       { k: 'مشاريع', v: ps.length, s: live + ' شغالين دلوقتي' },
-      { k: 'مستني منك', v: wait, s: 'قرارات وحاجات واقفة', cls: 'is-red' },
-      { k: 'شغل خلص', v: doneCount(), s: 'في ' + (meta.days || 14) + ' يوم', cls: 'is-ok' },
-      { k: 'رسالة بعتها', v: meta.messages || 0, s: 'على ' + (meta.days || 14) + ' يوم' }
+      { k: 'مستني منك', v: waitingItems().length, s: 'قرارات وحاجات واقفة', cls: 'is-red' },
+      { k: 'شغل خلص', v: doneCount(), s: meta.days ? 'في ' + meta.days + ' يوم' : 'على مدار الشغل', cls: 'is-ok' },
+      { k: 'رسالة بعتها', v: meta.messages || 0, s: meta.days ? 'على ' + meta.days + ' يوم' : '' }
     ];
     $('#stats').innerHTML = cards.map(function (c, i) {
       return '<div class="stat ' + (c.cls || '') + '" style="--i:' + i + '">' +
@@ -246,15 +335,16 @@
   function countUp() {
     $$('#stats .v').forEach(function (el) {
       var target = parseInt(el.getAttribute('data-count'), 10) || 0;
-      var start = performance.now();
-      var dur = 700;
-      function tick(t) {
-        var p = Math.min(1, (t - start) / dur);
-        var eased = 1 - Math.pow(1 - p, 3);
-        el.textContent = Math.round(target * eased);
-        if (p < 1) requestAnimationFrame(tick);
-      }
-      requestAnimationFrame(tick);
+      if (!target) { el.textContent = '0'; return; }
+      var steps = Math.min(24, target);
+      var i = 0;
+      el.textContent = '0';
+      var id = setInterval(function () {
+        i++;
+        var p = i / steps;
+        el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3)));
+        if (i >= steps) { clearInterval(id); el.textContent = target; }
+      }, 24);
     });
   }
 
@@ -268,8 +358,11 @@
         '<span class="who">' + esc(it.project) + '</span>' +
         '</li>';
     }).join('');
+    if (!items.length) {
+      $('#needList').innerHTML = '<li><span class="dot" style="opacity:.3"></span><span class="txt">مفيش حاجة مستنية منك دلوقتي.</span><span class="who"></span></li>';
+    }
     $('#needList').classList.add('stagger');
-    $$('#needList li').forEach(function (li) {
+    $$('#needList li[data-open]').forEach(function (li) {
       li.style.cursor = 'pointer';
       li.addEventListener('click', function () { openSheet(li.getAttribute('data-open')); });
     });
@@ -281,35 +374,48 @@
   }
 
   function renderFeed() {
-    // آخر حاجة حصلت: من كل يوم أحدث، مرتين بالكتير، عشان الفيد يبان متنوع
     var rows = [];
     (DATA.timeline || []).forEach(function (d) {
-      d.items.slice(-2).reverse().forEach(function (it) {
-        rows.push({ day: shortDay(d.label), kind: it.kind, text: it.text });
+      (d.items || []).slice(-2).reverse().forEach(function (it) {
+        rows.push({ day: shortDay(d.label), text: it.text });
       });
     });
     $('#feed').innerHTML = rows.slice(0, 7).map(function (r) {
-      return '<li><span class="when">' + esc(r.day) + '</span>' +
-        '<span>' + esc(r.text) + '</span></li>';
-    }).join('');
+      return '<li><span class="when">' + esc(r.day) + '</span><span>' + esc(r.text) + '</span></li>';
+    }).join('') || '<li><span class="when"></span><span>لسه مفيش حركة مسجلة.</span></li>';
+  }
+
+  // الأشرطة: نرجّعها صفر، نثبّت الحالة الأولى، وبعدين نحرّكها
+  // قراءة layout واحدة بس، ومفيش أي قراءة جوه الفريمات
+  function fillBars(sel) {
+    var els = $$(sel);
+    if (!els.length) return;
+    els.forEach(function (b) {
+      b.style.transition = 'none';
+      b.style.transform = 'scaleX(0)';
+    });
+    void els[0].offsetWidth;
+    requestAnimationFrame(function () {
+      els.forEach(function (b) {
+        b.style.transition = '';
+        var v = Number(b.getAttribute('data-w')) || 0;
+        b.style.transform = 'scaleX(' + v / 100 + ')';
+      });
+    });
   }
 
   function renderMini() {
-    var ps = allProjects().slice().sort(function (a, b) {
-      return statusOf(a).order - statusOf(b).order;
-    });
+    var ps = allProjects().slice().sort(function (a, b) { return statusOf(a).order - statusOf(b).order; });
     $('#miniGrid').innerHTML = ps.map(function (p) {
       var st = statusOf(p);
       return '<button type="button" class="mini" data-open="' + esc(p.id) + '">' +
         '<span class="nm">' + esc(p.name) + '</span>' +
-        '<span class="bar"><i data-w="' + p.progress + '"></i></span>' +
-        '<span class="foot"><span class="pct">' + p.progress + '%</span>' +
+        '<span class="bar"><i data-w="' + (p.progress || 0) + '"></i></span>' +
+        '<span class="foot"><span class="pct">' + (p.progress || 0) + '%</span>' +
         '<span class="badge ' + st.cls + '">' + st.label + '</span></span>' +
         '</button>';
     }).join('');
-    requestAnimationFrame(function () {
-      $$('#miniGrid .bar i').forEach(function (b) { b.style.width = b.getAttribute('data-w') + '%'; });
-    });
+    fillBars('#miniGrid .bar i');
     $$('#miniGrid .mini').forEach(function (b) {
       b.addEventListener('click', function () { openSheet(b.getAttribute('data-open')); });
     });
@@ -344,46 +450,52 @@
     $('#projectsEmpty').hidden = ps.length > 0;
     $('#projectCards').innerHTML = ps.map(function (p, i) {
       var st = statusOf(p);
-      return '<button type="button" class="card" data-open="' + esc(p.id) + '" style="--i:' + i + '">' +
-        '<span class="card-top">' +
-          '<span><span class="card-title">' + esc(p.name) + '</span>' +
-          '<span class="card-sub" style="display:block">' + esc(p.sub || '') + '</span></span>' +
-          '<span class="badge ' + st.cls + '">' + st.label + '</span>' +
-        '</span>' +
-        '<span class="card-prog"><span class="track"><i data-w="' + p.progress + '"></i></span>' +
-        '<span class="num">' + p.progress + '%</span></span>' +
-        '<span class="card-next"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bolt"/></svg>' +
-        '<span><b>الخطوة الجاية:</b> ' + esc(p.next || '') + '</span></span>' +
-        '</button>';
+      return '<div class="card" style="--i:' + i + '">' +
+        '<button type="button" class="card-body" data-open="' + esc(p.id) + '">' +
+          '<span class="card-top">' +
+            '<span><span class="card-title">' + esc(p.name) + '</span>' +
+            '<span class="card-sub" style="display:block">' + esc(p.sub || '') + '</span></span>' +
+            '<span class="badge ' + st.cls + '">' + st.label + '</span>' +
+          '</span>' +
+          '<span class="card-prog"><span class="track"><i data-w="' + (p.progress || 0) + '"></i></span>' +
+          '<span class="num">' + (p.progress || 0) + '%</span></span>' +
+          '<span class="card-next"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-bolt"/></svg>' +
+          '<span><b>الخطوة الجاية:</b> ' + esc(p.next || '') + '</span></span>' +
+        '</button>' +
+        '<a class="card-chat" href="' + esc(chatHref(p.name)) + '" target="_blank" rel="noopener noreferrer">' +
+          '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg>' +
+          '<span>شات المشروع على واتساب</span>' +
+        '</a>' +
+        '</div>';
     }).join('');
     $('#projectCards').classList.add('stagger');
-    requestAnimationFrame(function () {
-      $$('#projectCards .track i').forEach(function (b) { b.style.width = b.getAttribute('data-w') + '%'; });
-    });
-    $$('#projectCards .card').forEach(function (b) {
+    fillBars('#projectCards .track i');
+    $$('#projectCards .card-body').forEach(function (b) {
       b.addEventListener('click', function () { openSheet(b.getAttribute('data-open')); });
     });
   }
 
+  var KIND = { ask: 'طلبك', did: 'اتعمل', decision: 'قرار', info: 'كلام' };
+
   function renderChat() {
     var days = DATA.timeline || [];
     var meta = DATA.meta || {};
-    $('#chatMeta').textContent = (meta.messages || 0) + ' رسالة بعتها على ' + (meta.days || days.length) +
-      ' يوم، من ' + (days.length ? days[days.length - 1].label.split('،')[1].trim() : '') +
-      ' لـ' + (days.length ? days[0].label.split('،')[1].trim() : '') + '.';
-    drawDays('');
+    var first = days.length ? shortDay(days[days.length - 1].label) : '';
+    var last = days.length ? shortDay(days[0].label) : '';
+    $('#chatMeta').textContent = meta.messages
+      ? meta.messages + ' رسالة على ' + (meta.days || days.length) + ' يوم، من ' + first + ' لـ' + last + '.'
+      : days.length + ' يوم مسجل.';
+    drawDays($('#chatSearch').value || '');
   }
-
-  var KIND = { ask: 'طلبك', did: 'اتعمل', decision: 'قرار', info: 'كلام' };
 
   function drawDays(q) {
     var days = DATA.timeline || [];
     var needle = q.trim();
     var shown = 0;
     var html = days.map(function (d) {
-      var items = d.items.filter(function (it) {
+      var items = (d.items || []).filter(function (it) {
         if (!needle) return true;
-        return (it.text + ' ' + d.title + ' ' + d.label).indexOf(needle) > -1;
+        return (it.text + ' ' + (d.title || '') + ' ' + d.label).indexOf(needle) > -1;
       });
       if (!items.length) return '';
       shown += items.length;
@@ -403,16 +515,33 @@
   function renderMeta() {
     var m = DATA.meta || {};
     var rows = [
-      ['آخر تحديث للبيانات', m.generated_label || ''],
-      ['المصدر', m.source || ''],
-      ['عدد رسايلك', String(m.messages || '')],
-      ['الأيام', String(m.days || '')],
-      ['الإصدار', m.version || '1.0'],
-      ['صاحب الداشبورد', m.owner || '']
+      ['حالة البيانات', IS_DEMO ? 'تجريبية' : 'بياناتك'],
+      ['آخر تحديث', m.generated_label || '—'],
+      ['المصدر', m.source || '—'],
+      ['عدد الرسايل', m.messages ? String(m.messages) : '—'],
+      ['الأيام', m.days ? String(m.days) : String((DATA.timeline || []).length)],
+      ['الإصدار', m.version || '1.0']
     ];
     $('#metaList').innerHTML = rows.map(function (r) {
       return '<li><span>' + esc(r[0]) + '</span><span>' + esc(r[1]) + '</span></li>';
     }).join('');
+  }
+
+  function renderDataPanel() {
+    var pill = $('#dataState');
+    if (IS_DEMO) {
+      pill.textContent = 'تجريبية';
+      $('#dataNote').textContent = 'الصفحة دي بتيجي من غير أي بيانات شخصية. اللي شايفه دلوقتي بيانات تجريبية للعرض بس.';
+      $('#dataHint').textContent = 'لما تستورد ملف بياناتك، بيتخزن في متصفح جهازك انت بس، ومش بيتبعت لأي سيرفر ولا بيظهر لأي حد تاني.';
+      $('#exportBtn').disabled = true;
+      $('#clearBtn').disabled = true;
+    } else {
+      pill.textContent = 'بياناتك';
+      $('#dataNote').textContent = 'بياناتك محفوظة على الجهاز ده بس، ومش موجودة على السيرفر. لو مسحت بيانات المتصفح أو غيّرت الموبايل، استورد النسخة الاحتياطية تاني.';
+      $('#dataHint').textContent = 'خد نسخة احتياطية من وقت للتاني، وحطها في مكان آمن.';
+      $('#exportBtn').disabled = false;
+      $('#clearBtn').disabled = false;
+    }
   }
 
   /* ───────── شيت التفاصيل ───────── */
@@ -421,23 +550,24 @@
     if (!p) return;
     var st = statusOf(p);
     $('#sheetTitle').textContent = p.name;
-    $('#sheetSub').textContent = (p.sub || '') + ' · ' + st.label + ' ' + p.progress + '%';
+    $('#sheetSub').textContent = (p.sub || '') + ' · ' + st.label + ' ' + (p.progress || 0) + '%';
 
-    var h = '';
-    h += '<div class="sec"><p class="summary">' + esc(p.summary || '') + '</p></div>';
-    if (p.next) {
-      h += '<div class="sec"><div class="next-box"><b>الخطوة الجاية</b>' + esc(p.next) + '</div></div>';
-    }
+    var h = '<div class="sec"><a class="sheet-chat" href="' + esc(chatHref(p.name)) + '" target="_blank" rel="noopener noreferrer">' +
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-wa"/></svg>' +
+      '<span>افتح شات «' + esc(p.name) + '» على واتساب</span></a></div>';
+    if (p.summary) h += '<div class="sec"><p class="summary">' + esc(p.summary) + '</p></div>';
+    if (p.next) h += '<div class="sec"><div class="next-box"><b>الخطوة الجاية</b>' + esc(p.next) + '</div></div>';
     h += sec('done', 'خلص', 'i-check', p.done);
     h += sec('doing', 'شغال دلوقتي', 'i-bolt', p.doing);
     h += sec('wait', 'مستني منك', 'i-clock', p.waiting);
     h += sec('qs', 'أسئلة مفتوحة', 'i-ask', p.questions);
 
-    if (p.links && p.links.length) {
+    var links = (p.links || []).filter(function (l) { return safeUrl(l && l.url); });
+    if (links.length) {
       h += '<div class="sec"><h3><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-link"/></svg> لينكات</h3>' +
-        '<div class="links">' + p.links.map(function (l) {
-          return '<a href="' + esc(l.url) + '" target="_blank" rel="noopener">' +
-            '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-link"/></svg>' + esc(l.label) + '</a>';
+        '<div class="links">' + links.map(function (l) {
+          return '<a href="' + esc(safeUrl(l.url)) + '" target="_blank" rel="noopener noreferrer">' +
+            '<svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-link"/></svg>' + esc(l.label || l.url) + '</a>';
         }).join('') + '</div></div>';
     }
 
@@ -466,11 +596,9 @@
     $$('.view').forEach(function (v) { v.hidden = v.getAttribute('data-view') !== view; });
     $$('.nav-btn, .tab').forEach(function (b) { b.classList.toggle('is-on', b.getAttribute('data-view') === view); });
     var v = $('#view-' + view);
-    if (v) {
-      v.style.animation = 'none';
-      void v.offsetWidth;
-      v.style.animation = '';
-    }
+    if (v) { v.style.animation = 'none'; void v.offsetWidth; v.style.animation = ''; }
+    if (view === 'projects') fillBars('#projectCards .track i');
+    if (view === 'overview') fillBars('#miniGrid .bar i');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -498,7 +626,6 @@
 
   /* ───────── تشغيل ───────── */
   function boot() {
-    // كيبورد القفل
     $('#keypad').addEventListener('click', function (e) {
       var b = e.target.closest('button');
       if (b) pressKey(b.getAttribute('data-key'));
@@ -510,43 +637,32 @@
       else if (e.key === 'Enter') pressKey('go');
     });
 
-    // تنقل
     $$('.nav-btn, .tab').forEach(function (b) {
       b.addEventListener('click', function () { go(b.getAttribute('data-view')); });
     });
     $$('[data-goto]').forEach(function (b) {
       b.addEventListener('click', function () { go(b.getAttribute('data-goto')); });
     });
+    $$('[data-import]').forEach(function (b) { b.addEventListener('click', pickFile); });
+    $('#fileInput').addEventListener('change', function (e) { importFile(e.target.files && e.target.files[0]); });
+    $('#exportBtn').addEventListener('click', exportData);
+    $('#clearBtn').addEventListener('click', clearData);
 
-    // شيت
     $('#sheetClose').addEventListener('click', closeSheet);
     $('#sheetScrim').addEventListener('click', closeSheet);
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { closeSheet(); closePin(); }
     });
 
-    // بحث
     $('#chatSearch').addEventListener('input', function (e) { drawDays(e.target.value); });
-
-    // ثيم
     $('#themeBtn').addEventListener('click', toggleTheme);
+    $('#lockBtn').addEventListener('click', function () { lockNow(); toast('اتقفل'); });
 
-    // قفل
-    $('#lockBtn').addEventListener('click', function () {
-      lockNow();
-      toast('اتقفل');
-    });
-
-    // قفل تلقائي بعد غياب
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) {
-        hiddenAt = Date.now();
-      } else if (hiddenAt && Date.now() - hiddenAt > LOCK_AFTER_MS && !$('#app').hidden) {
-        lockNow();
-      }
+      if (document.hidden) hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > LOCK_AFTER_MS && !$('#app').hidden) lockNow();
     });
 
-    // تغيير الرمز
     $('#changePin').addEventListener('click', function () {
       $('#pinWrap').hidden = false;
       $('#pinMsg').textContent = '';
@@ -556,7 +672,6 @@
     $('#pinScrim').addEventListener('click', closePin);
     $('#pinSave').addEventListener('click', savePin);
 
-    // تثبيت
     var deferred = null;
     window.addEventListener('beforeinstallprompt', function (e) {
       e.preventDefault();
@@ -578,7 +693,6 @@
       toast('التطبيق اتحفظ على جهازك');
     });
 
-    // ستارت
     if (hasPin()) lockUi('unlock');
     else lockUi('create');
 
@@ -610,9 +724,7 @@
     setTimeout(closePin, 900);
   }
 
-  function closePin() {
-    $('#pinWrap').hidden = true;
-  }
+  function closePin() { $('#pinWrap').hidden = true; }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

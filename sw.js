@@ -1,13 +1,14 @@
-/* مشاريعي — service worker
-   الغرض: التطبيق يفتح من غير نت، والبيانات تتحدث أول ما يكون فيه نت. */
+/* مشاريعي: service worker
+   الغرض: التطبيق يفتح من غير نت، وملف البيانات التجريبي يتحدّث لوحده. */
 
-var CACHE = 'mashari3i-v1';
+var CACHE = 'mashari3i-v2';
 var SHELL = [
   './',
   'index.html',
   'styles.css',
   'app.js',
   'manifest.webmanifest',
+  'sample.json',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-maskable-512.png'
@@ -38,16 +39,14 @@ self.addEventListener('fetch', function (e) {
   var url = new URL(req.url);
   var sameOrigin = url.origin === self.location.origin;
 
-  // البيانات: من الشبكة الأول عشان أي تبديل لملف data.json يبان فورًا
-  if (sameOrigin && url.pathname.endsWith('data.json')) {
+  // الملف التجريبي: من الشبكة الأول، وبعدين الكاش
+  if (sameOrigin && url.pathname.endsWith('sample.json')) {
     e.respondWith(
       fetch(req, { cache: 'no-store' }).then(function (res) {
         var copy = res.clone();
         caches.open(CACHE).then(function (c) { c.put(req, copy); });
         return res;
-      }).catch(function () {
-        return caches.match(req);
-      })
+      }).catch(function () { return caches.match(req); })
     );
     return;
   }
@@ -81,9 +80,7 @@ self.addEventListener('fetch', function (e) {
           caches.open(CACHE).then(function (c) { c.put(req, copy); });
         }
         return res;
-      }).catch(function () {
-        return caches.match('index.html');
-      });
+      }).catch(function () { return caches.match('index.html'); });
     })
   );
 });
