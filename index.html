@@ -35,6 +35,7 @@
   <defs>
     <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></symbol>
     <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/></symbol>
     <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.2M12 18.8V21M3 12h2.2M18.8 12H21M5.6 5.6l1.6 1.6M16.8 16.8l1.6 1.6M18.4 5.6l-1.6 1.6M7.2 16.8l-1.6 1.6"/></symbol>
     <symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v9H6z"/><path d="M9 11V8a3 3 0 0 1 6 0v3"/></symbol>
@@ -117,6 +118,9 @@
         <p id="todayLine"></p>
       </div>
       <div class="top-actions">
+        <button type="button" class="icon-btn" id="schedBtn" title="جدول الشغل" aria-label="جدول الشغل">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cal"/></svg>
+        </button>
         <button type="button" class="icon-btn" id="installBtn" hidden title="ثبّت التطبيق" aria-label="ثبّت التطبيق">
           <svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-install"/></svg>
         </button>
@@ -142,6 +146,15 @@
         </div>
 
         <div class="stats" id="stats"></div>
+
+        <button type="button" class="sched-card" id="schedCard" data-goto="schedule" hidden>
+          <span class="sched-card-head">
+            <span class="sc-title"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cal"/></svg> شغلك النهاردة</span>
+            <span class="sc-more">الجدول ›</span>
+          </span>
+          <span class="sc-main" id="schedCardMain">—</span>
+          <span class="sc-sub" id="schedCardSub"></span>
+        </button>
 
         <div class="panel" id="needPanel">
           <div class="panel-head">
@@ -183,6 +196,26 @@
         <p class="chat-meta" id="chatMeta"></p>
         <div class="days" id="days"></div>
         <p class="empty" id="chatEmpty" hidden>مفيش نتايج للبحث ده.</p>
+      </section>
+
+      <!-- الجدول -->
+      <section class="view" id="view-schedule" data-view="schedule" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <h2><svg viewBox="0 0 24 24" aria-hidden="true"><use href="#i-cal"/></svg> <span id="schedTitle">جدول الشغل</span></h2>
+            <span class="pill" id="schedPill">—</span>
+          </div>
+          <p class="para" id="schedToday"></p>
+          <div class="sched-legend">
+            <span class="lg is-work"><i></i>شغل</span>
+            <span class="lg is-evening"><i></i>مسائي</span>
+            <span class="lg is-off"><i></i>إجازة</span>
+          </div>
+          <div class="sched-dow" aria-hidden="true"><span>السبت</span><span>الأحد</span><span>الاثنين</span><span>الثلاثاء</span><span>الأربعاء</span><span>الخميس</span><span>الجمعة</span></div>
+          <div class="sched" id="schedGrid"></div>
+          <p class="sched-detail" id="schedDetail"></p>
+          <p class="sched-note" id="schedNote"></p>
+        </div>
       </section>
 
       <!-- الإعدادات -->

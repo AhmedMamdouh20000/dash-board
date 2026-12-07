@@ -1,7 +1,7 @@
 /* مشاريعي: service worker
    الغرض: التطبيق يفتح من غير نت، وملف البيانات التجريبي يتحدّث لوحده. */
 
-var CACHE = 'mashari3i-v2';
+var CACHE = 'mashari3i-v3';
 var SHELL = [
   './',
   'index.html',

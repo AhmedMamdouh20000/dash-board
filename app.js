@@ -288,6 +288,7 @@
     renderFilters();
     renderCards();
     renderChat();
+    renderSchedule();
     renderMeta();
     renderDataPanel();
   }
@@ -591,6 +592,149 @@
     document.body.style.overflow = '';
   }
 
+  /* ───────── جدول الشغل ───────── */
+  var AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+  var AR_DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+
+  function isoOf(d) {
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function arDay(d) { return AR_DAYS[d.getDay()]; }
+  function arDate(d) { return arDay(d) + ' ' + d.getDate() + ' ' + AR_MONTHS[d.getMonth()]; }
+  function clockText(t) {
+    if (!t) return '';
+    var bits = String(t).split(':');
+    var hh = parseInt(bits[0], 10) || 0, mm = parseInt(bits[1] || '0', 10) || 0;
+    var suffix = hh < 12 ? 'الصبح' : hh === 12 ? 'الضهر' : hh < 17 ? 'بعد الضهر' : 'بالليل';
+    var h12 = hh % 12; if (!h12) h12 = 12;
+    return h12 + (mm ? ':' + ('0' + mm).slice(-2) : '') + ' ' + suffix;
+  }
+  function clockShort(t) {
+    if (!t) return '';
+    var hh = parseInt(String(t).split(':')[0], 10) || 0;
+    var h12 = hh % 12; if (!h12) h12 = 12;
+    return String(h12);
+  }
+  function schedShift(s, kind) {
+    var a = kind === 'evening' ? (s.evening || {}) : (s.default || {});
+    return { start: a.start, end: a.end };
+  }
+  function schedKind(s, iso) {
+    if ((s.off || []).indexOf(iso) > -1) return 'off';
+    if ((s.evening_days || []).indexOf(iso) > -1) return 'evening';
+    return 'work';
+  }
+  function schedLabel(kind) { return kind === 'off' ? 'إجازة' : kind === 'evening' ? 'مسائي' : 'شغل'; }
+  function schedHours(s, kind) {
+    if (kind === 'off') return '';
+    var sh = schedShift(s, kind);
+    if (!sh.start || !sh.end) return '';
+    return clockShort(sh.start) + '–' + clockShort(sh.end);
+  }
+  function schedShortAr(s, kind) {
+    if (kind === 'off') return '';
+    var sh = schedShift(s, kind);
+    if (!sh.start || !sh.end) return '';
+    return clockShort(sh.start) + ' لـ' + clockShort(sh.end);
+  }
+  function schedFull(s, kind) {
+    if (kind === 'off') return 'إجازة';
+    var sh = schedShift(s, kind);
+    if (!sh.start || !sh.end) return schedLabel(kind);
+    return schedLabel(kind) + ' من ' + clockText(sh.start) + ' لـ' + clockText(sh.end);
+  }
+
+  function renderSchedule() {
+    var grid = $('#schedGrid');
+    if (!grid) return;
+    var s = DATA.schedule || null;
+    var card = $('#schedCard');
+    var today = new Date();
+    var todayIso = isoOf(today);
+
+    if (!s || !s.month) {
+      grid.innerHTML = '';
+      $('#schedTitle').textContent = 'جدول الشغل';
+      $('#schedPill').textContent = 'مفيش جدول';
+      $('#schedToday').textContent = 'الجدول بييجي مع ملف بياناتك، وبيفضل على جهازك. استورده من الإعدادات وهو يظهر هنا.';
+      $('#schedDetail').textContent = '';
+      $('#schedNote').textContent = '';
+      if (card) card.hidden = true;
+      return;
+    }
+    if (card) card.hidden = false;
+
+    var bits = String(s.month).split('-');
+    var yy = parseInt(bits[0], 10), mm = parseInt(bits[1], 10) - 1;
+    var lead = (new Date(yy, mm, 1).getDay() + 1) % 7;      // الأسبوع يبدأ بالسبت
+    var lastDay = new Date(yy, mm + 1, 0).getDate();
+    var cells = [];
+    var i;
+    for (i = lead; i > 0; i--) cells.push({ d: new Date(yy, mm, 1 - i), out: true });
+    for (i = 1; i <= lastDay; i++) cells.push({ d: new Date(yy, mm, i), out: false });
+    var tail = (7 - (cells.length % 7)) % 7;
+    for (i = 1; i <= tail; i++) cells.push({ d: new Date(yy, mm, lastDay + i), out: true });
+
+    var offCount = 0, evCount = 0;
+    grid.innerHTML = cells.map(function (c) {
+      var iso = isoOf(c.d);
+      var listed = (s.off || []).indexOf(iso) > -1 || (s.evening_days || []).indexOf(iso) > -1;
+      var kind = schedKind(s, iso);
+      if (!c.out) { if (kind === 'off') offCount++; if (kind === 'evening') evCount++; }
+      var cls = 'sday is-' + (c.out && !listed ? 'out' : kind);
+      if (iso === todayIso) cls += ' is-today';
+      var full = (c.out && !listed) ? '' : schedFull(s, kind);
+      return '<button type="button" class="' + cls + '" data-iso="' + iso + '"' +
+        (full ? ' aria-label="' + esc(arDate(c.d) + ': ' + full) + '"' : '') + '>' +
+        '<span class="n">' + c.d.getDate() + '</span>' +
+        ((c.out && !listed) ? '' : '<span class="k">' + schedLabel(kind) + '</span>') +
+        ((!c.out && kind !== 'off') ? '<span class="h">' + schedHours(s, kind) + '</span>' : '') +
+        '</button>';
+    }).join('');
+
+    var inMonth = todayIso.indexOf(s.month + '-') === 0;
+    var tKind = schedKind(s, todayIso);
+    var line = inMonth
+      ? 'النهاردة ' + arDate(today) + ': ' + schedFull(s, tKind) + '.'
+      : 'الجدول لشهر ' + AR_MONTHS[mm] + ' ' + yy + '.';
+
+    var nextOff = null;
+    var from = inMonth ? today.getDate() : 0;
+    for (i = 1; i <= 45; i++) {
+      var cand = new Date(yy, mm, from + i);
+      if (cand.getMonth() !== mm) break;
+      if (schedKind(s, isoOf(cand)) === 'off') { nextOff = cand; break; }
+    }
+    if (nextOff) line += ' أقرب إجازة: ' + arDate(nextOff) + '.';
+    $('#schedToday').textContent = line;
+    $('#schedTitle').textContent = 'جدول ' + AR_MONTHS[mm] + ' ' + yy;
+    $('#schedPill').textContent = offCount + ' إجازة · ' + evCount + ' مسائي';
+    $('#schedDetail').textContent = inMonth ? 'دوس على أي يوم في الشهر تشوف شيفته.' : '';
+    $('#schedNote').textContent = s.note || 'الجدول بيفضل على جهازك، وبيتحدث لما تستورد ملف بيانات جديد.';
+
+    $$('#schedGrid .sday').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var pp = b.getAttribute('data-iso').split('-');
+        var d = new Date(parseInt(pp[0], 10), parseInt(pp[1], 10) - 1, parseInt(pp[2], 10));
+        $('#schedDetail').textContent = arDate(d) + ': ' + schedFull(s, schedKind(s, isoOf(d)));
+      });
+    });
+
+    if (card) {
+      var cmain, csub;
+      if (inMonth) {
+        cmain = tKind === 'off' ? 'إجازة النهاردة' : schedLabel(tKind) + ' ' + schedShortAr(s, tKind);
+        csub = schedFull(s, tKind);
+        if (nextOff) csub += ' · أقرب إجازة ' + arDay(nextOff) + ' ' + nextOff.getDate();
+      } else {
+        cmain = 'جدول ' + AR_MONTHS[mm];
+        csub = offCount + ' إجازة و' + evCount + ' يوم مسائي في الشهر';
+      }
+      $('#schedCardMain').textContent = cmain;
+      $('#schedCardSub').textContent = csub;
+    }
+  }
+
   /* ───────── التنقل ───────── */
   function go(view) {
     $$('.view').forEach(function (v) { v.hidden = v.getAttribute('data-view') !== view; });
@@ -656,6 +800,7 @@
 
     $('#chatSearch').addEventListener('input', function (e) { drawDays(e.target.value); });
     $('#themeBtn').addEventListener('click', toggleTheme);
+    $('#schedBtn').addEventListener('click', function () { go('schedule'); });
     $('#lockBtn').addEventListener('click', function () { lockNow(); toast('اتقفل'); });
 
     document.addEventListener('visibilitychange', function () {
